@@ -28,6 +28,7 @@ pub fn main() !void {
     const path = list.items[0];
 
     const file = try fs.cwd().openFile(path, .{});
+    defer file.close();
 
     var count_info = try countInfo(file);
     count_info.addPath(path);
@@ -37,48 +38,32 @@ pub fn main() !void {
 fn countInfo(file: std.fs.File) !CountInfo {
     var count_lines: usize = 0;
     var count_words: usize = 0;
-    var buff: [1024]u8 = undefined;
-
-    var reader = file.reader(&buff);
-    const stdout: *std.Io.Reader = &reader.interface;
-
-    // Змінюємо логіку на відстеження того, чи ми всередині слова
+    var count_bytes: usize = 0;
     var in_word = false;
-    const stats = try file.stat();
-    const bytes_count = stats.size;
+
+    var buf: [64 * 1024]u8 = undefined;
 
     while (true) {
-        const byte = stdout.takeByte() catch |err| switch (err) {
-            error.EndOfStream => break,
-            else => return err,
-        };
+        const bytes_read = try file.read(&buf);
+        if (bytes_read == 0) break;
 
-        // Окремо рахуємо рядки
-        if (byte == '\n') {
-            count_lines += 1;
-        }
+        count_bytes += bytes_read;
 
-        switch (byte) {
-            ' ', '\n', '\t', '\r' => {
+        for (buf[0..bytes_read]) |byte| {
+            if (byte == '\n') {
+                count_lines += 1;
+            }
+
+            if (std.ascii.isWhitespace(byte)) {
                 in_word = false;
-            },
-            else => {
-                if (!in_word) {
-                    in_word = true;
-                    count_words += 1;
-                }
-            },
+            } else if (!in_word) {
+                in_word = true;
+                count_words += 1;
+            }
         }
     }
 
-    return CountInfo.init(count_lines, count_words, bytes_count);
-}
-
-pub fn isAlphanumeric(c: u21) bool {
-    return switch (c) {
-        '0'...'9', 'A'...'Z', 'a'...'z' => true,
-        else => false,
-    };
+    return CountInfo.init(count_lines, count_words, count_bytes);
 }
 
 const CountInfo = struct {
@@ -101,6 +86,6 @@ const CountInfo = struct {
         std.debug.print("count words: {d}\n", .{self.count_words});
         std.debug.print("count bytes {d}\n", .{self.bytes_count});
         std.debug.print("path to file: {s}\n", .{self.path});
-        std.debug.print("-------------------------------------------------------", .{});
+        std.debug.print("-------------------------------------------------------\n", .{});
     }
 };
